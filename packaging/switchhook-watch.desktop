@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Switchhook (wait for calls)
+Comment=Pops up Switchhook when the Bluetooth-connected phone rings
+Exec=/usr/bin/switchhook watch
+Icon=call-start

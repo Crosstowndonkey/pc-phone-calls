@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Switchhook
+GenericName=Phone
+Comment=Make and take your mobile's calls on this computer
+Exec=/usr/bin/switchhook ask %u
+Icon=call-start
+Categories=Network;Telephony;
+Keywords=call;dial;bluetooth;handsfree;
+MimeType=x-scheme-handler/tel;
+StartupWMClass=Switchhook
+Actions=Answer;Hangup;
+
+[Desktop Action Answer]
+Name=Answer call
+Icon=call-start
+Exec=/usr/bin/switchhook answer
+
+[Desktop Action Hangup]
+Name=Hang up
+Icon=call-stop
+Exec=/usr/bin/switchhook hangup

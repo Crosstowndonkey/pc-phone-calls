@@ -11,8 +11,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p dist
 rm -f dist/*
 
-cp phone 50-phone-calls.conf phone-clean-mic.conf README.md LICENSE packaging/*.desktop \
-   packaging/pc-phone-calls.install "$work"
+cp switchhook 50-switchhook.conf switchhook-clean-mic.conf README.md LICENSE packaging/*.desktop \
+   packaging/switchhook.install "$work"
 sed "s/@VERSION@/$version/" packaging/PKGBUILD > "$work/PKGBUILD"
 (cd "$work" && PKGDEST="$work/out" BUILDDIR="$work/build" PKGEXT=.pkg.tar.zst \
     PACKAGER="Crosstowndonkey" makepkg --nodeps --force >/dev/null)
@@ -32,6 +32,6 @@ rm "$work/repack/.BUILDINFO" "$work/repack/.MTREE"
         --uid 0 --gid 0 --uname root --gname root .MTREE "${files[@]}"
 )
 
-git archive --prefix="pc-phone-calls-$version/" -o "dist/pc-phone-calls-$version.tar.gz" HEAD
+git archive --prefix="switchhook-$version/" -o "dist/switchhook-$version.tar.gz" HEAD
 (cd dist && sha256sum ./*.pkg.tar.zst ./*.tar.gz | sed 's| \./| |' > SHA256SUMS)
 ls -l dist

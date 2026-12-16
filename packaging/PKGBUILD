@@ -1,26 +1,28 @@
 # Arch / Manjaro package. Build it with packaging/build.sh, not makepkg by hand:
 # the script copies the files next to this one and cleans the result.
-pkgname=pc-phone-calls
+pkgname=switchhook
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc="Make and take mobile phone calls from a Linux PC over Bluetooth"
+pkgdesc="Make and take your mobile's phone calls on a Linux PC over Bluetooth"
 arch=('any')
-url="https://github.com/Crosstowndonkey/pc-phone-calls"
+url="https://github.com/Crosstowndonkey/switchhook"
 license=('MIT')
 depends=('python' 'tk' 'python-dbus' 'python-gobject' 'libnotify' 'bluez'
          'pipewire>=1:1.4' 'pipewire-audio' 'wireplumber')
 optdepends=('bluez-obex: copy the contacts from your phone'
             'noise-suppression-for-voice: noise removal for your voice'
             'xdg-utils: edit your own contacts list from the window')
-install=pc-phone-calls.install
+conflicts=('pc-phone-calls')
+replaces=('pc-phone-calls')     # its name up to version 1.0.0
+install=switchhook.install
 
 package() {
     cd "$startdir"
-    install -Dm755 phone "$pkgdir/usr/bin/phone"
-    install -Dm644 phone-dial.desktop "$pkgdir/usr/share/applications/phone-dial.desktop"
-    install -Dm644 phone-watch.desktop "$pkgdir/etc/xdg/autostart/phone-watch.desktop"
-    install -Dm644 50-phone-calls.conf "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/50-phone-calls.conf"
-    install -Dm644 phone-clean-mic.conf "$pkgdir/usr/share/pipewire/filter-chain.conf.d/phone-clean-mic.conf"
+    install -Dm755 switchhook "$pkgdir/usr/bin/switchhook"
+    install -Dm644 switchhook.desktop "$pkgdir/usr/share/applications/switchhook.desktop"
+    install -Dm644 switchhook-watch.desktop "$pkgdir/etc/xdg/autostart/switchhook-watch.desktop"
+    install -Dm644 50-switchhook.conf "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/50-switchhook.conf"
+    install -Dm644 switchhook-clean-mic.conf "$pkgdir/usr/share/pipewire/filter-chain.conf.d/switchhook-clean-mic.conf"
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

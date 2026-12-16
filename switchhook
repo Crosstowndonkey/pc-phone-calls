@@ -1,40 +1,28 @@
 #!/usr/bin/env python3
-"""Make, answer and end calls on the Bluetooth-connected phone from the PC.
+"""Switchhook: your mobile's phone calls on the PC, over Bluetooth.
 
-  phone dial 0412345678   dial straight away
-  phone dial mum          dial a contact's name (yours or the phone's)
-  phone sync              copy the phone's contacts to the PC (needs bluez-obex)
-  phone                   open the Phone window (keypad, Call, Hang up)
-  phone ask [tel:...]     open the window with the number filled in (used for links)
-  phone watch             start hidden and wait for calls (used at login)
-  phone answer            answer the ringing call
-  phone hangup            end all calls
-  phone hold              put the call on hold, or take it off hold
-  phone swap              switch between the call you're on and the one on hold
-  phone merge             join both calls into one conference call
-  phone tones 1           press keys during a call (phone menus)
-  phone clean on|off      send your voice through the noise-removing microphone
-  phone mictest           talk for 8 seconds; shows how loud you are, before and after
-  phone status            show the connected phone and any calls
+  switchhook dial 0412345678   dial straight away
+  switchhook dial mum          dial a contact's name (yours or the phone's)
+  switchhook sync              copy the phone's contacts to the PC (needs bluez-obex)
+  switchhook                   open the window (keypad, Call, Hang up)
+  switchhook ask [tel:...]     open the window with the number filled in (used for links)
+  switchhook watch             start hidden and wait for calls (used at login)
+  switchhook answer            answer the ringing call
+  switchhook hangup            end all calls
+  switchhook hold              put the call on hold, or take it off hold
+  switchhook swap              switch between the call you're on and the one on hold
+  switchhook merge             join both calls into one conference call
+  switchhook tones 1           press keys during a call (phone menus)
+  switchhook clean on|off      send your voice through the noise-removing microphone
+  switchhook mictest           talk for 8 seconds; shows how loud you are, before and after
+  switchhook status            show the connected phone and any calls
+  switchhook --version         show the version
 
 It talks to PipeWire's telephony service, which controls the phone over the
 Bluetooth hands-free link. The call itself is made by the phone.
 
-The Phone window stays open during the call: Hang up ends it, and the keypad
-(or the number keys) sends key tones, for "press 1 for..." phone menus.
-The Call volume slider sets how loud the other person is.
-"Clean up my voice" sends your microphone through the Phone clean mic (noise
-removal) before it goes to the other person.
-Hold, Swap, Merge and Add call handle a second call: put one on hold, switch
-between two, or join them into a conference.
-Contacts opens your contacts: search, double-click to call. They come from the
-phone (copied over Bluetooth once a day while it's connected, or with Sync from
-phone) plus your own list in ~/.config/phone-contacts.txt (Edit my own list).
-Mic test records you for 8 seconds and shows how loud you are.
-Closing the window only hides it: it keeps running, and pops back up showing
-who is calling when the phone rings. The Quit button really closes it.
-While it runs there is a Phone icon in the system tray; click it to show or
-hide the window.
+A switch hook is the button under an old telephone's handset: lifting off it
+answers, putting the handset back hangs up.
 """
 import json
 import math
@@ -51,6 +39,7 @@ import wave
 import dbus
 import dbus.service
 
+VERSION = "2.0.0"
 SERVICE = "org.pipewire.Telephony"
 ROOT = "/org/pipewire/Telephony"
 AG_IFACE = "org.pipewire.Telephony.AudioGateway1"
@@ -58,9 +47,15 @@ CALL_IFACE = "org.pipewire.Telephony.Call1"
 OBJECT_MANAGER = "org.freedesktop.DBus.ObjectManager"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 TRAY_IFACE = "org.kde.StatusNotifierItem"   # the system tray's way of talking to icons
-CONTACTS_FILE = os.path.expanduser("~/.config/phone-contacts.txt")
-PHONE_BOOK_FILE = os.path.expanduser("~/.config/phone-contacts-from-phone.json")
-SETTINGS_FILE = os.path.expanduser("~/.config/phone-settings.json")
+CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+CONFIG_DIR = os.path.join(CONFIG_HOME, "switchhook")
+CONTACTS_FILE = os.path.join(CONFIG_DIR, "contacts.txt")
+PHONE_BOOK_FILE = os.path.join(CONFIG_DIR, "phone-book.json")
+SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
+# Where version 1 (then called "PC phone calls") kept the same three files.
+OLD_FILES = {"phone-contacts.txt": CONTACTS_FILE,
+             "phone-contacts-from-phone.json": PHONE_BOOK_FILE,
+             "phone-settings.json": SETTINGS_FILE}
 OBEX_SERVICE = "org.bluez.obex"     # obexd: Bluetooth file / phone book transfers
 OBEX_ROOT = "/org/bluez/obex"
 OBEX_CLIENT = "org.bluez.obex.Client1"
@@ -68,18 +63,18 @@ PBAP_IFACE = "org.bluez.obex.PhonebookAccess1"
 TRANSFER_IFACE = "org.bluez.obex.Transfer1"
 PBAP_UUID = "0000112f-0000-1000-8000-00805f9b34fb"   # "I can share my phone book"
 SYNC_EVERY = 24 * 3600              # copy the phone's contacts again after a day
-CLEAN_MIC = "phone_clean_mic"       # the noise-removing microphone (phone-clean-mic.conf)
+CLEAN_MIC = "switchhook_clean_mic"  # the noise-removing microphone (its .conf file)
 RINGING = ("incoming", "waiting")   # call states that mean "someone is calling you"
 TONE_KEYS = "123456789*0#"          # the keypad, in the order it is laid out
-# A running Phone window listens here, so opening Phone again shows that window
+# A running window listens here, so opening Switchhook again shows that window
 # instead of starting a second one.
-SOCKET_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "phone-window.sock")
+SOCKET_PATH = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "switchhook.sock")
 
 
 def notify(text: str, icon: str = "call-start") -> None:
     """Print a message and also show it as a desktop notification."""
     print(text)
-    subprocess.run(["notify-send", "-a", "Phone", "-i", icon, "Phone", text],
+    subprocess.run(["notify-send", "-a", "Switchhook", "-i", icon, "Switchhook", text],
                    check=False)
 
 
@@ -93,7 +88,7 @@ beeps_playing: list[subprocess.Popen] = []
 
 def tone_file(key: str) -> str:
     """Where the sound file for a keypad key is kept."""
-    return os.path.join(TONE_FOLDER, f"phone-key-{TONE_KEYS.index(key)}.wav")
+    return os.path.join(TONE_FOLDER, f"switchhook-key-{TONE_KEYS.index(key)}.wav")
 
 
 def make_tone_file(key: str) -> None:
@@ -242,6 +237,26 @@ def caller_text(props: dict) -> str:
         if len(digits) >= 8 and len(contact_digits) >= 8 and digits[-8:] == contact_digits[-8:]:
             return f"{name} ({number})"
     return number
+
+
+def name_only(person: str) -> str:
+    """"Alex (0491...)" -> "Alex"; a bare number stays as it is."""
+    return re.sub(r" \([^()]*\)$", "", person)
+
+
+def number_line(words: str, person: str) -> str:
+    """"Incoming call · 0491..." when the heading shows the name, else just the words."""
+    match = re.search(r" \(([^()]*)\)$", person)
+    return f"{words} · {match.group(1)}" if match else words
+
+
+def move_old_files() -> None:
+    """Make the settings folder, and bring version 1's contacts and settings into it."""
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    for old_name, new_path in OLD_FILES.items():
+        old_path = os.path.join(CONFIG_HOME, old_name)
+        if os.path.exists(old_path) and not os.path.exists(new_path):
+            os.replace(old_path, new_path)
 
 
 # -- copying contacts from the phone (PBAP, the Bluetooth "phone book" service) --
@@ -500,16 +515,16 @@ def set_call_volume(bus: dbus.Bus, volume: int) -> None:
 
 
 class TrayIcon(dbus.service.Object):
-    """The Phone icon in the system tray (next to the clock).
+    """The Switchhook icon in the system tray (next to the clock).
 
     The tray asks this object what icon and tooltip to show, and tells it when
-    the icon is clicked. Clicking shows or hides the Phone window.
+    the icon is clicked. Clicking shows or hides the window.
     """
 
     def __init__(self, bus: dbus.Bus, on_click) -> None:
         self.on_click = on_click
         self.icon = "call-start"
-        self.tip = "Phone"
+        self.tip = "Switchhook"
         name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
         self.bus_name = dbus.service.BusName(name, bus)
         super().__init__(bus, "/StatusNotifierItem")
@@ -526,9 +541,9 @@ class TrayIcon(dbus.service.Object):
             self.NewToolTip()
 
     def properties(self) -> dict:
-        tooltip = dbus.Struct((self.icon, dbus.Array([], signature="(iiay)"), "Phone", self.tip),
+        tooltip = dbus.Struct((self.icon, dbus.Array([], signature="(iiay)"), "Switchhook", self.tip),
                               signature="sa(iiay)ss")
-        return {"Category": "Communications", "Id": "phone", "Title": "Phone",
+        return {"Category": "Communications", "Id": "switchhook", "Title": "Switchhook",
                 "Status": "Active", "IconName": self.icon, "ToolTip": tooltip,
                 "ItemIsMenu": dbus.Boolean(False), "WindowId": dbus.Int32(0)}
 
@@ -566,7 +581,7 @@ class TrayIcon(dbus.service.Object):
 
 
 class BackgroundJob:
-    """Runs a slow "phone ..." command as a separate program, so the window doesn't freeze."""
+    """Runs a slow "switchhook ..." command as a separate program, so the window doesn't freeze."""
 
     def __init__(self, *args: str) -> None:
         self.process = subprocess.Popen([sys.executable, os.path.abspath(__file__), *args],
@@ -582,11 +597,321 @@ class BackgroundJob:
         return self.process.returncode == 0, output or "Done."
 
 
-class PhoneWindow:
-    """The Phone window: a number box, a keypad, Call and Hang up.
+# -- how the window looks ----------------------------------------------------
+#
+# Plain Tk has square grey buttons and no smooth edges, so the buttons, slider
+# and switch here are pictures painted by paint() and shown on small canvases.
+
+THEMES = {
+    "dark": {"bg": "#1b1e20", "card": "#24282c", "key": "#2b3035", "hover": "#353b41",
+             "press": "#424950", "line": "#3a4046", "text": "#f1f3f4", "muted": "#9aa3ab",
+             "faint": "#5f676e", "accent": "#3daee9", "call": "#27884b", "call_hover": "#2f9d58",
+             "end": "#c6403a", "end_hover": "#d94f48", "warn": "#f0a35e"},
+    "light": {"bg": "#f3f4f6", "card": "#ffffff", "key": "#ffffff", "hover": "#e9ecef",
+              "press": "#dde1e6", "line": "#d5dae0", "text": "#1c2024", "muted": "#5c6670",
+              "faint": "#a3abb3", "accent": "#1a7fc1", "call": "#1f8a47", "call_hover": "#25a254",
+              "end": "#c53a32", "end_hover": "#d94b42", "warn": "#a4520c"},
+}
+KEY_LETTERS = {"2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO",
+               "7": "PQRS", "8": "TUV", "9": "WXYZ"}
+CONTENT_WIDTH = 300   # the width everything in the window is laid out to
+
+
+def theme_name(bus) -> str:
+    """"dark" or "light": what the desktop is set to (SWITCHHOOK_THEME overrides it)."""
+    chosen = os.environ.get("SWITCHHOOK_THEME", "").lower()
+    if chosen in THEMES:
+        return chosen
+    try:   # the desktop-neutral way (KDE, GNOME and others): 1 = dark, 2 = light
+        portal = bus.get_object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop")
+        scheme = int(dbus.Interface(portal, "org.freedesktop.portal.Settings").Read(
+            "org.freedesktop.appearance", "color-scheme", timeout=2))
+        if scheme in (1, 2):
+            return "dark" if scheme == 1 else "light"
+    except (dbus.DBusException, ValueError, TypeError):
+        pass
+    try:   # KDE's own colour file
+        section = ""
+        with open(os.path.join(CONFIG_HOME, "kdeglobals"), encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("["):
+                    section = line.strip()
+                elif section == "[Colors:Window]" and line.startswith("BackgroundNormal="):
+                    red, green, blue = (int(part) for part in line.split("=")[1].split(",")[:3])
+                    return "dark" if red + green + blue < 384 else "light"
+    except (OSError, ValueError):
+        pass
+    return "light"
+
+
+def paint(width: int, height: int, background: str, shapes: tuple) -> str:
+    """Draw smooth-edged rounded rectangles over a background.
+
+    Each shape is (x, y, width, height, radius, colour, outline colour or ""),
+    painted in order. Returns the rows of pixels in the form Tk's images take.
+    """
+    def rgb(colour: str) -> tuple[int, int, int]:
+        return int(colour[1:3], 16), int(colour[3:5], 16), int(colour[5:7], 16)
+
+    def mix(under, over, amount: float):
+        return tuple(round(a + (b - a) * amount) for a, b in zip(under, over))
+
+    layers = [(x + w / 2, y + h / 2, w / 2 - r, h / 2 - r, r, rgb(fill), rgb(edge) if edge else None)
+              for x, y, w, h, r, fill, edge in shapes]
+    base = rgb(background)
+    rows, done = [], {}
+    for row in range(height):
+        # All the rows along a shape's straight sides come out the same, so each
+        # different one is only worked out once (this keeps startup quick).
+        alike = tuple(max(abs(row + 0.5 - layer[1]) - layer[3], -1.5) for layer in layers)
+        if alike in done:
+            rows.append(done[alike])
+            continue
+        pixels = []
+        for column in range(width):
+            colour = base
+            for centre_x, centre_y, half_w, half_h, radius, fill, edge in layers:
+                # How far outside the rounded rectangle this pixel is (negative = inside).
+                qx = abs(column + 0.5 - centre_x) - half_w
+                qy = abs(row + 0.5 - centre_y) - half_h
+                distance = math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - radius
+                if distance >= 0.5:
+                    continue
+                inside = min(1.0, 0.5 - distance)
+                if edge is None:
+                    colour = mix(colour, fill, inside)
+                else:   # a one-pixel outline, then the fill inside it
+                    colour = mix(colour, edge, inside)
+                    colour = mix(colour, fill, max(0.0, min(1.0, -0.5 - distance)))
+            pixels.append("#%02x%02x%02x" % colour)
+        done[alike] = "{" + " ".join(pixels) + "}"
+        rows.append(done[alike])
+    return " ".join(rows)
+
+
+class Skin:
+    """The colours, sizes and pictures shared by every widget."""
+
+    def __init__(self, tk, root, name: str) -> None:
+        self.tk = tk
+        self.colours = THEMES[name]
+        self.scale = max(1.0, root.winfo_fpixels("1i") / 96.0)   # for high-resolution screens
+        self.pictures: dict = {}
+
+    def __getitem__(self, name: str) -> str:
+        return self.colours[name]
+
+    def px(self, size: float) -> int:
+        return round(size * self.scale)
+
+    def font(self, size: int, weight: str = "normal") -> tuple:
+        return ("sans", -self.px(size), weight)   # a negative size means "in pixels"
+
+    def picture(self, width: int, height: int, background: str, *shapes: tuple):
+        """A painted picture, kept so it is only painted once."""
+        key = (width, height, background, shapes)
+        if key not in self.pictures:
+            image = self.tk.PhotoImage(width=width, height=height)
+            image.put(paint(width, height, background, shapes))
+            self.pictures[key] = image
+        return self.pictures[key]
+
+    def box(self, width: int, height: int, radius: int, fill: str, background: str,
+            edge: str = ""):
+        return self.picture(width, height, background, (0, 0, width, height, radius, fill, edge))
+
+
+class Widget:
+    """A small canvas that reacts to the mouse and keyboard like a button does."""
+
+    def __init__(self, skin: Skin, parent, width: int, height: int, background: str) -> None:
+        self.skin = skin
+        self.width, self.height = skin.px(width), skin.px(height)
+        self.background = background
+        self.state = "normal"
+        self.hovering = self.pressed = self.focused = False
+        self.canvas = skin.tk.Canvas(parent, width=self.width, height=self.height, bg=background,
+                                     highlightthickness=0, borderwidth=0, takefocus=1)
+        self.canvas.bind("<Enter>", lambda _e: self.change(hovering=True))
+        self.canvas.bind("<Leave>", lambda _e: self.change(hovering=False, pressed=False))
+        self.canvas.bind("<FocusIn>", lambda _e: self.change(focused=True))
+        self.canvas.bind("<FocusOut>", lambda _e: self.change(focused=False))
+
+    def grid(self, **options) -> None:
+        self.canvas.grid(**options)
+
+    def grid_remove(self) -> None:
+        self.canvas.grid_remove()
+
+    def change(self, **values) -> None:
+        """Set some of the widget's values, and redraw it if any really changed."""
+        if any(getattr(self, name) != value for name, value in values.items()):
+            for name, value in values.items():
+                setattr(self, name, value)
+            self.canvas.configure(cursor="hand2" if self.state == "normal" else "")
+            self.draw()
+
+    def draw(self) -> None:
+        raise NotImplementedError
+
+
+class Button(Widget):
+    """A rounded button. kind is "key", "call", "end" or "quiet" (just the words)."""
+
+    def __init__(self, skin: Skin, parent, text: str, command, width: int, height: int,
+                 kind: str = "key", radius: int = 10, size: int = 13, weight: str = "normal",
+                 under: str = "", background: str = "") -> None:
+        super().__init__(skin, parent, width, height, background or skin["bg"])
+        self.text, self.command, self.kind = text, command, kind
+        self.radius, self.size, self.weight, self.under = skin.px(radius), size, weight, under
+        self.canvas.bind("<ButtonPress-1>", lambda _e: self.change(pressed=True))
+        self.canvas.bind("<ButtonRelease-1>", self.released)
+        self.canvas.bind("<space>", lambda _e: self.invoke())
+        self.canvas.bind("<Return>", lambda _e: self.invoke())
+        self.canvas.configure(cursor="hand2")
+        self.draw()
+
+    def invoke(self) -> None:
+        if self.state == "normal":
+            self.command()
+
+    def released(self, event) -> None:
+        was_pressed = self.pressed
+        self.change(pressed=False)
+        if was_pressed and 0 <= event.x < self.width and 0 <= event.y < self.height:
+            self.invoke()
+
+    def flash(self) -> None:
+        """Look pressed for a moment (when its key is typed on the keyboard)."""
+        self.change(pressed=True)
+        self.canvas.after(110, lambda: self.change(pressed=False))
+
+    def draw(self) -> None:
+        skin, off = self.skin, self.state != "normal"
+        edge = ""
+        if self.kind in ("call", "end"):
+            fill = skin[self.kind + "_hover"] if self.hovering or self.pressed else skin[self.kind]
+            words = "#ffffff"
+            if off:
+                fill, words = skin["card"], skin["faint"]
+        elif self.kind == "quiet":
+            fill = skin["press"] if self.pressed else \
+                skin["hover"] if self.hovering and not off else self.background
+            words = skin["faint"] if off else skin["muted"]
+        else:
+            fill = skin["press"] if self.pressed and not off else \
+                skin["hover"] if self.hovering and not off else skin["key"]
+            words = skin["faint"] if off else skin["text"]
+            edge = skin["line"]
+        if self.focused and not off:
+            edge = skin["accent"]
+        self.canvas.delete("all")
+        self.canvas.create_image(0, 0, anchor="nw", image=skin.box(
+            self.width, self.height, self.radius, fill, self.background, edge))
+        middle_x, middle_y = self.width / 2, self.height / 2
+        lift = skin.px(6) if self.under else 0
+        self.canvas.create_text(middle_x, middle_y - lift, text=self.text, fill=words,
+                                font=skin.font(self.size, self.weight))
+        if self.under:
+            self.canvas.create_text(middle_x, middle_y + skin.px(13), text=self.under,
+                                    fill=skin["faint"] if off else skin["muted"],
+                                    font=skin.font(9))
+
+
+class Slider(Widget):
+    """A slider from 0 to `most`. Calls command when a new value has been chosen."""
+
+    def __init__(self, skin: Skin, parent, width: int, most: int, command, background: str) -> None:
+        super().__init__(skin, parent, width, 22, background)
+        self.most, self.value, self.command = most, 0, command
+        self.held = False   # the mouse is dragging it: don't move it under the hand
+        self.canvas.bind("<ButtonPress-1>", self.drag)
+        self.canvas.bind("<B1-Motion>", self.drag)
+        self.canvas.bind("<ButtonRelease-1>", self.release)
+        self.canvas.bind("<Left>", lambda _e: self.step(-1))
+        self.canvas.bind("<Right>", lambda _e: self.step(1))
+        self.canvas.configure(cursor="hand2")
+        self.draw()
+
+    def set(self, value: int) -> None:
+        self.change(value=max(0, min(self.most, int(value))))
+
+    def get(self) -> int:
+        return self.value
+
+    def drag(self, event) -> None:
+        if self.state != "normal":
+            return
+        self.held = True
+        knob = self.skin.px(16)
+        self.set(round((event.x - knob / 2) / (self.width - knob) * self.most))
+
+    def release(self, _event) -> None:
+        if self.held:
+            self.held = False
+            self.command()
+
+    def step(self, by: int) -> None:
+        if self.state == "normal":
+            self.set(self.value + by)
+            self.command()
+
+    def draw(self) -> None:
+        skin, off = self.skin, self.state != "normal"
+        knob, thick = skin.px(16), skin.px(4)
+        top = (self.height - thick) // 2
+        left = round((self.width - knob) * self.value / self.most)
+        shapes = [(knob // 4, top, self.width - knob // 2, thick, thick / 2, skin["line"], ""),
+                  (knob // 4, top, left + knob // 4 + 1, thick, thick / 2,
+                   skin["faint"] if off else skin["accent"], ""),
+                  (left, (self.height - knob) // 2, knob, knob, knob / 2,
+                   skin["faint"] if off else "#ffffff",
+                   skin["accent"] if self.focused else skin["faint"])]
+        self.canvas.delete("all")
+        self.canvas.create_image(0, 0, anchor="nw", image=skin.picture(
+            self.width, self.height, self.background, *shapes))
+
+
+class Switch(Widget):
+    """An on/off switch with its label and a smaller line under it."""
+
+    def __init__(self, skin: Skin, parent, width: int, text: str, on: bool, command,
+                 background: str) -> None:
+        super().__init__(skin, parent, width, 36, background)
+        self.text, self.on, self.command, self.detail = text, on, command, ""
+        self.canvas.bind("<ButtonRelease-1>", lambda _e: self.toggle())
+        self.canvas.bind("<space>", lambda _e: self.toggle())
+        self.canvas.configure(cursor="hand2")
+        self.draw()
+
+    def toggle(self) -> None:
+        if self.state == "normal":
+            self.change(on=not self.on)
+            self.command()
+
+    def draw(self) -> None:
+        skin, off = self.skin, self.state != "normal"
+        wide, high, gap = skin.px(36), skin.px(20), skin.px(3)
+        lit = self.on and not off
+        knob = high - 2 * gap
+        shapes = [(0, 0, wide, high, high / 2, skin["accent"] if lit else skin["line"], ""),
+                  (wide - knob - gap if lit else gap, gap, knob, knob, knob / 2,
+                   "#ffffff" if not off else skin["faint"], "")]
+        self.canvas.delete("all")
+        self.canvas.create_image(self.width - wide, (self.height - high) // 2, anchor="nw",
+                                 image=skin.picture(wide, high, self.background, *shapes))
+        self.canvas.create_text(0, self.height / 2 - skin.px(8), anchor="w", text=self.text,
+                                fill=skin["faint"] if off else skin["text"], font=skin.font(13))
+        self.canvas.create_text(0, self.height / 2 + skin.px(9), anchor="w", text=self.detail,
+                                fill=skin["accent"] if self.focused else skin["muted"],
+                                font=skin.font(11))
+
+
+class SwitchhookWindow:
+    """The Switchhook window: a number box, a keypad, Call and Hang up.
 
     It stays open during the call. Once a second it asks the phone what is
-    going on and updates the status line and the buttons to match.
+    going on and updates the heading and the buttons to match.
     """
 
     def __init__(self, bus: dbus.Bus, prefill: str = "", hidden: bool = False,
@@ -594,7 +919,7 @@ class PhoneWindow:
         import tkinter as tk
         self.tk = tk
         self.bus = bus
-        self.listener = listener   # hears from "phone" being opened again
+        self.listener = listener   # hears from "switchhook" being opened again
         self.ringing = False
         self.busy = False
         self.was_ringing = False   # to notice the moment a call starts or stops ringing
@@ -602,103 +927,137 @@ class PhoneWindow:
         self.in_call = False       # a call is connected (key presses send tones)
         self.call_seconds = 0
         self.note_ticks = 0        # how many more seconds the note line stays up
+        self.mode = ""             # which big buttons are showing
 
-        self.root = tk.Tk(className="Phone")
-        self.root.title("Phone")
+        self.root = tk.Tk(className="Switchhook")
+        self.root.title("Switchhook")
         self.root.resizable(False, False)
-        self.root.configure(padx=14, pady=12)
+        skin = self.skin = Skin(tk, self.root, theme_name(bus))
+        px = skin.px
+        self.root.configure(bg=skin["bg"], padx=px(18), pady=px(14))
+        self.root.columnconfigure(0, minsize=px(CONTENT_WIDTH))
 
-        self.status = tk.Label(self.root, text="", font=("sans", 12, "bold"), wraplength=280)
-        self.status.grid(row=0, column=0, columnspan=3, pady=(0, 6))
+        # The heading: a coloured dot, who or what, and a line about it.
+        header = tk.Frame(self.root, bg=skin["bg"])
+        header.grid(row=0, column=0, sticky="ew", pady=(0, px(10)))
+        header.columnconfigure(0, weight=1)
+        title_row = tk.Frame(header, bg=skin["bg"])
+        title_row.grid(row=0, column=0)
+        self.dot = tk.Label(title_row, bg=skin["bg"], borderwidth=0)
+        self.dot.pack(side="left", padx=(0, px(7)))
+        self.status = tk.Label(title_row, text="", font=skin.font(17, "bold"), bg=skin["bg"],
+                               fg=skin["text"], wraplength=px(CONTENT_WIDTH - 30))
+        self.status.pack(side="left")
+        self.hint = tk.Label(header, text="", font=skin.font(12), bg=skin["bg"], fg=skin["muted"],
+                             wraplength=px(CONTENT_WIDTH))
+        self.hint.grid(row=1, column=0)
 
-        self.entry = tk.Entry(self.root, font=("sans", 18), justify="center", width=16)
-        self.entry.grid(row=1, column=0, columnspan=3, sticky="ew", ipady=4)
+        # The number box, with the backspace button inside it.
+        field = tk.Canvas(self.root, width=px(CONTENT_WIDTH), height=px(52), bg=skin["bg"],
+                          highlightthickness=0, borderwidth=0)
+        field.grid(row=1, column=0)
+        field.create_image(0, 0, anchor="nw", image=skin.box(
+            px(CONTENT_WIDTH), px(52), px(12), skin["card"], skin["bg"], skin["line"]))
+        self.entry = tk.Entry(field, font=skin.font(23), justify="center", relief="flat",
+                              bg=skin["card"], fg=skin["text"], insertbackground=skin["text"],
+                              selectbackground=skin["accent"], selectforeground="#ffffff",
+                              highlightthickness=0, borderwidth=0)
+        field.create_window(px(CONTENT_WIDTH / 2), px(26), window=self.entry,
+                            width=px(CONTENT_WIDTH - 96), height=px(34))
+        erase = Button(skin, field, "⌫", self.backspace, 36, 36, kind="quiet", size=17,
+                       background=skin["card"])
+        field.create_window(px(CONTENT_WIDTH - 26), px(26), window=erase.canvas)
         self.entry.insert(0, prefill)
         self.entry.bind("<Return>", lambda _event: self.call_or_answer())
         self.entry.bind("<Key>", self.on_typed)
         self.entry.focus_set()
 
-        self.hint = tk.Label(self.root, text="", font=("sans", 9), fg="#666666", wraplength=280)
-        self.hint.grid(row=2, column=0, columnspan=3, pady=(2, 8))
-
+        keypad = tk.Frame(self.root, bg=skin["bg"])
+        keypad.grid(row=2, column=0, pady=(px(10), 0))
+        self.keys = {}
         for index, key in enumerate(TONE_KEYS):
-            tk.Button(self.root, text=key, font=("sans", 16), width=4, height=1,
-                      command=lambda k=key: self.on_keypad(k)
-                      ).grid(row=3 + index // 3, column=index % 3, padx=3, pady=3)
+            button = Button(skin, keypad, key, lambda k=key: self.on_keypad(k), 94, 50,
+                            size=21, under=KEY_LETTERS.get(key, ""), radius=12)
+            button.grid(row=index // 3, column=index % 3, padx=px(3), pady=px(3))
+            self.keys[key] = button
 
-        self.call_button = tk.Button(self.root, text="Call", font=("sans", 13, "bold"),
-                                     bg="#2e9e4f", fg="white", activebackground="#38b85d",
-                                     activeforeground="white", command=self.call_or_answer)
-        self.call_button.grid(row=7, column=0, sticky="ew", padx=3, pady=(10, 0), ipady=4)
-        tk.Button(self.root, text="⌫", font=("sans", 13), command=self.backspace
-                  ).grid(row=7, column=1, sticky="ew", padx=3, pady=(10, 0), ipady=4)
-        self.hangup_button = tk.Button(self.root, text="Hang up", font=("sans", 13, "bold"),
-                                       bg="#c0392b", fg="white", activebackground="#e04a3a",
-                                       activeforeground="white", command=self.hang_up)
-        self.hangup_button.grid(row=7, column=2, sticky="ew", padx=3, pady=(10, 0), ipady=4)
+        # The big buttons. Only the ones that make sense right now are shown.
+        actions = tk.Frame(self.root, bg=skin["bg"])
+        actions.grid(row=3, column=0, pady=(px(10), 0))
+        big = {"size": 15, "weight": "bold", "radius": 23}
+        self.call_button = Button(skin, actions, "Call", self.call_or_answer, CONTENT_WIDTH - 6,
+                                  46, kind="call", **big)
+        self.hangup_button = Button(skin, actions, "Hang up", self.hang_up, CONTENT_WIDTH - 6,
+                                    46, kind="end", **big)
+        self.decline_button = Button(skin, actions, "Decline", self.hang_up, 144, 46,
+                                     kind="end", **big)
+        self.answer_button = Button(skin, actions, "Answer", self.call_or_answer, 144, 46,
+                                    kind="call", **big)
+        self.call_button.grid(row=0, column=0, columnspan=2)
+        self.hangup_button.grid(row=0, column=0, columnspan=2)
+        self.decline_button.grid(row=0, column=0, padx=(0, px(3)))
+        self.answer_button.grid(row=0, column=1, padx=(px(3), 0))
 
         # Second-call controls: hold, swap, merge (conference) and adding a call.
-        controls = tk.Frame(self.root)
-        controls.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(8, 0))
-        self.hold_button = tk.Button(controls, text="Hold", font=("sans", 9),
-                                     command=lambda: self.call_control(swap_calls))
-        self.swap_button = tk.Button(controls, text="Swap", font=("sans", 9),
-                                     command=lambda: self.call_control(swap_calls))
-        self.merge_button = tk.Button(controls, text="Merge", font=("sans", 9),
-                                      command=lambda: self.call_control(merge_calls))
-        self.add_button = tk.Button(controls, text="Add call", font=("sans", 9),
-                                    command=self.add_call)
-        for column, button in enumerate((self.hold_button, self.swap_button,
-                                         self.merge_button, self.add_button)):
-            controls.columnconfigure(column, weight=1, uniform="controls")
-            button.grid(row=0, column=column, sticky="ew", padx=2)
+        self.controls = tk.Frame(self.root, bg=skin["bg"])
+        self.controls.grid(row=4, column=0, pady=(px(8), 0))
+        small = {"width": 71, "height": 34, "size": 12, "radius": 9}
+        self.hold_button = Button(skin, self.controls, "Hold",
+                                  lambda: self.call_control(swap_calls), **small)
+        self.add_button = Button(skin, self.controls, "Add call", self.add_call, **small)
+        self.swap_button = Button(skin, self.controls, "Swap",
+                                  lambda: self.call_control(swap_calls), **small)
+        self.merge_button = Button(skin, self.controls, "Merge",
+                                   lambda: self.call_control(merge_calls), **small)
+        for column, button in enumerate((self.hold_button, self.add_button,
+                                         self.swap_button, self.merge_button)):
+            button.grid(row=0, column=column, padx=px(2))
 
-        self.note = tk.Label(self.root, text="", font=("sans", 9), fg="#c0392b",
-                             wraplength=260)
-        self.note.grid(row=9, column=0, columnspan=3, pady=(8, 0))
+        self.note = tk.Label(self.root, text="", font=skin.font(12), bg=skin["bg"],
+                             fg=skin["warn"], wraplength=px(CONTENT_WIDTH - 10))
+        self.note.grid(row=5, column=0, pady=(px(8), 0))
+        self.note.grid_remove()
 
+        # Sound settings, on a card of their own.
+        card_width, card_height = CONTENT_WIDTH, 88
+        card = tk.Canvas(self.root, width=px(card_width), height=px(card_height), bg=skin["bg"],
+                         highlightthickness=0, borderwidth=0)
+        card.grid(row=6, column=0, pady=(px(12), 0))
+        card.create_image(0, 0, anchor="nw", image=skin.box(
+            px(card_width), px(card_height), px(12), skin["card"], skin["bg"], skin["line"]))
         # Call volume: how loud the other person is. It is the phone's own call
         # volume, so the phone's volume buttons move this slider too.
-        tk.Label(self.root, text="Call volume", font=("sans", 9)
-                 ).grid(row=10, column=0, sticky="w", pady=(8, 0))
-        self.volume = tk.Scale(self.root, from_=0, to=15, orient="horizontal",
-                               showvalue=True, font=("sans", 8))
-        self.volume.grid(row=10, column=1, columnspan=2, sticky="ew", pady=(8, 0))
-        self.volume_held = False   # the mouse is dragging it: don't move it under the hand
-        self.volume.bind("<ButtonPress-1>", lambda _event: setattr(self, "volume_held", True))
-        self.volume.bind("<ButtonRelease-1>", self.on_volume)
-        self.volume.bind("<KeyRelease>", self.on_volume)
+        card.create_text(px(12), px(22), anchor="w", text="Call volume", fill=skin["text"],
+                         font=skin.font(13))
+        self.volume = Slider(skin, card, 172, 15, self.on_volume, skin["card"])
+        card.create_window(px(card_width - 12), px(22), anchor="e", window=self.volume.canvas)
+        card.create_line(px(12), px(42), px(card_width - 12), px(42), fill=skin["line"])
 
-        # Noise removal for your own voice (needs the Phone clean mic to be set up).
-        self.clean_voice = tk.BooleanVar(value=bool(load_settings().get("clean_voice", True)))
-        self.clean_box = tk.Checkbutton(self.root, text="Clean up my voice (noise removal)",
-                                        font=("sans", 9), variable=self.clean_voice,
-                                        command=self.on_clean_voice)
-        self.clean_box.grid(row=11, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        # Noise removal for your own voice (needs the clean mic to be set up).
+        self.clean_voice = Switch(skin, card, card_width - 24, "Clean up my voice",
+                                  bool(load_settings().get("clean_voice", True)),
+                                  self.on_clean_voice, skin["card"])
+        card.create_window(px(12), px(65), anchor="w", window=self.clean_voice.canvas)
         self.voice_routed = False   # this call's microphone has been pointed the right way
         self.clean_available = False
         self.clean_check_in = 0     # seconds until the next look for the clean mic
         self.check_clean_mic()
 
         # Contacts (yours and the phone's) and the microphone check.
-        extras = tk.Frame(self.root)
-        extras.grid(row=12, column=0, columnspan=3, sticky="ew", pady=(8, 0))
-        extras.columnconfigure(0, weight=1, uniform="extras")
-        extras.columnconfigure(1, weight=1, uniform="extras")
-        tk.Button(extras, text="Contacts", font=("sans", 9), command=self.open_contacts
-                  ).grid(row=0, column=0, sticky="ew", padx=2)
-        self.mic_button = tk.Button(extras, text="Mic test", font=("sans", 9),
-                                    command=self.start_mic_test)
-        self.mic_button.grid(row=0, column=1, sticky="ew", padx=2)
+        extras = tk.Frame(self.root, bg=skin["bg"])
+        extras.grid(row=7, column=0, pady=(px(10), 0))
+        Button(skin, extras, "Contacts", self.open_contacts, 147, 36, size=13
+               ).grid(row=0, column=0, padx=(0, px(3)))
+        self.mic_button = Button(skin, extras, "Mic test", self.start_mic_test, 147, 36, size=13)
+        self.mic_button.grid(row=0, column=1, padx=(px(3), 0))
         self.contacts_window = None
         self.sync_job: BackgroundJob | None = None
         self.sync_by_hand = False   # Sync was pressed (so say how it went)
         self.next_auto_sync = 0.0   # when to try the daily automatic copy again
         self.mic_job: BackgroundJob | None = None
 
-        tk.Button(self.root, text="Quit (stop watching for calls)", font=("sans", 8),
-                  relief="flat", fg="#666666", command=self.root.destroy
-                  ).grid(row=13, column=0, columnspan=3, pady=(6, 0))
+        Button(skin, self.root, "Quit (stop watching for calls)", self.root.destroy, 220, 26,
+               kind="quiet", size=11, radius=8).grid(row=8, column=0, pady=(px(8), 0))
 
         # The window's X button hides it; it keeps running to catch incoming calls.
         self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)
@@ -723,8 +1082,13 @@ class PhoneWindow:
     # -- what the buttons and keys do --
 
     def show_note(self, text: str, seconds: int = 6) -> None:
+        """A message under the buttons, which goes away by itself. "" removes it."""
         self.note.configure(text=text)
         self.note_ticks = seconds
+        if text:
+            self.note.grid()
+        else:
+            self.note.grid_remove()
 
     def show_window(self) -> None:
         """Bring the window back (it may be hidden) and put it on top."""
@@ -748,7 +1112,7 @@ class PhoneWindow:
         self.root.after(100, self.pump_dbus)
 
     def check_listener(self) -> None:
-        """Was Phone opened again (app menu, a phone-number link)? Then show this window."""
+        """Was Switchhook opened again (app menu, a phone-number link)? Then show this window."""
         try:
             while self.listener:
                 connection, _address = self.listener.accept()
@@ -802,35 +1166,35 @@ class PhoneWindow:
     def on_typed(self, event) -> None:
         """A number key typed in the box beeps, and during a call sends its tone too."""
         if event.char and event.char in TONE_KEYS:
+            self.keys[event.char].flash()
             beep(event.char)
             if self.in_call:
                 self.attempt(send_tones, event.char)
 
     def on_clean_voice(self) -> None:
-        """The tick box was clicked: remember it, and apply it to a call in progress."""
-        save_setting("clean_voice", bool(self.clean_voice.get()))
+        """The switch was flipped: remember it, and apply it to a call in progress."""
+        save_setting("clean_voice", self.clean_voice.on)
         self.voice_routed = False
         self.apply_voice_routing()
 
     def check_clean_mic(self) -> None:
-        """Is the clean mic there? (It may start after Phone does, or be installed later.)"""
+        """Is the clean mic there? (It may start after Switchhook does, or be installed later.)"""
         self.clean_check_in = 10
         self.clean_available = clean_mic_node(audio_nodes()) is not None
-        if self.clean_available:
-            self.clean_box.configure(state="normal", text="Clean up my voice (noise removal)")
-        else:
-            self.clean_box.configure(state="disabled",
-                                     text="Clean up my voice (not set up - see README)")
+        self.clean_voice.change(
+            state="normal" if self.clean_available else "disabled",
+            detail="Removes background noise from your mic" if self.clean_available
+            else "Not set up - see the README")
 
     def apply_voice_routing(self) -> None:
-        """During a call, send the microphone through the clean mic if the box is ticked.
+        """During a call, send the microphone through the clean mic if the switch is on.
 
         The call's sound only appears a moment after the call connects, so this is
         tried again each second until it has been done once.
         """
         if not self.clean_available or not self.in_call or self.voice_routed:
             return
-        if route_voice(bool(self.clean_voice.get())) > 0:
+        if route_voice(self.clean_voice.on) > 0:
             self.voice_routed = True
 
     def call_control(self, action) -> None:
@@ -840,35 +1204,106 @@ class PhoneWindow:
 
     def add_call(self) -> None:
         """Ask for a second number and ring it; the phone holds the first call meanwhile."""
-        from tkinter import simpledialog
-        text = simpledialog.askstring("Add call", "Number or contact name to add:",
-                                      parent=self.root)
-        if text and text.strip():
-            self.attempt(dial, text.strip())
-            self.refresh(reschedule=False)
+        def ring(text: str) -> None:
+            if text:
+                self.attempt(dial, text)
+                self.refresh(reschedule=False)
+        self.dialog("Add call", "Number or contact name to add:", ring, ask=True, ok="Call")
 
-    def on_volume(self, _event=None) -> None:
-        """The slider was let go: tell the phone the new call volume."""
-        self.volume_held = False
-        self.attempt(set_call_volume, int(self.volume.get()))
+    def on_volume(self) -> None:
+        """A new call volume was chosen on the slider: tell the phone."""
+        self.attempt(set_call_volume, self.volume.get())
 
     def backspace(self) -> None:
         text = self.entry.get()
         self.entry.delete(0, self.tk.END)
         self.entry.insert(0, text[:-1])
 
+    # -- the other windows --
+
+    def small_window(self, title: str):
+        """A second window in the same colours. Escape closes it."""
+        top = self.tk.Toplevel(self.root)
+        top.title(title)
+        top.configure(bg=self.skin["bg"], padx=self.skin.px(14), pady=self.skin.px(14))
+        top.resizable(False, False)
+        return top
+
+    def field(self, parent, width: int):
+        """A text box with a rounded border: returns (the box to place, the Entry)."""
+        skin, px = self.skin, self.skin.px
+        holder = self.tk.Canvas(parent, width=px(width), height=px(38), bg=skin["bg"],
+                                highlightthickness=0, borderwidth=0)
+        holder.create_image(0, 0, anchor="nw", image=skin.box(
+            px(width), px(38), px(10), skin["card"], skin["bg"], skin["line"]))
+        entry = self.tk.Entry(holder, font=skin.font(14), relief="flat", bg=skin["card"],
+                              fg=skin["text"], insertbackground=skin["text"],
+                              highlightthickness=0, borderwidth=0)
+        holder.create_window(px(width / 2), px(19), window=entry, width=px(width - 24))
+        return holder, entry
+
+    def dialog(self, title: str, message: str, done=None, ask: bool = False, ok: str = "OK") -> None:
+        """A small question or message. It doesn't block the main window, so a
+        call that rings meanwhile can still be answered."""
+        skin, px = self.skin, self.skin.px
+        top = self.small_window(title)
+        top.transient(self.root)
+        self.tk.Label(top, text=message, font=skin.font(13), bg=skin["bg"], fg=skin["text"],
+                      justify="left", wraplength=px(460)).grid(row=0, column=0, columnspan=2,
+                                                               sticky="w", pady=(0, px(10)))
+        entry = None
+        if ask:
+            holder, entry = self.field(top, 260)
+            holder.grid(row=1, column=0, columnspan=2)
+
+        def finish(_event=None) -> None:
+            text = entry.get().strip() if entry else ""
+            top.destroy()
+            if done:
+                done(text)
+
+        buttons = self.tk.Frame(top, bg=skin["bg"])
+        buttons.grid(row=2, column=1, sticky="e", pady=(px(12), 0))
+        if ask:
+            Button(skin, buttons, "Cancel", top.destroy, 84, 34).grid(row=0, column=0,
+                                                                      padx=(0, px(6)))
+        Button(skin, buttons, ok, finish, 84, 34, kind="call" if ask else "key"
+               ).grid(row=0, column=1)
+        top.columnconfigure(0, weight=1)
+        top.bind("<Escape>", lambda _event: top.destroy())
+        top.bind("<Return>", finish)
+        (entry or top).focus_set()
+
     # -- contacts --
+
+    def style_list(self) -> None:
+        """Colours for the contacts list and its scroll bar."""
+        from tkinter import ttk
+        skin, px = self.skin, self.skin.px
+        style = ttk.Style(self.root)
+        style.theme_use("clam")   # the one built-in look whose colours can all be changed
+        style.layout("Contacts.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        style.configure("Contacts.Treeview", background=skin["card"], foreground=skin["text"],
+                        fieldbackground=skin["card"], borderwidth=0, rowheight=px(30),
+                        font=skin.font(13))
+        style.map("Contacts.Treeview", background=[("selected", skin["accent"])],
+                  foreground=[("selected", "#ffffff")])
+        style.configure("Contacts.Vertical.TScrollbar", background=skin["press"],
+                        troughcolor=skin["card"], bordercolor=skin["card"],
+                        lightcolor=skin["press"], darkcolor=skin["press"],
+                        arrowcolor=skin["muted"], gripcount=0)
+        style.map("Contacts.Vertical.TScrollbar", background=[("active", skin["faint"])])
 
     def open_contacts(self) -> None:
         """The Contacts window: search, call, copy from the phone, edit your own list."""
-        tk = self.tk
+        from tkinter import ttk
+        tk, skin, px = self.tk, self.skin, self.skin.px
         if self.contacts_window is not None:
             self.contacts_window.deiconify()
             self.contacts_window.lift()
             return
-        top = tk.Toplevel(self.root)
-        top.title("Contacts")
-        top.configure(padx=10, pady=10)
+        self.style_list()
+        top = self.small_window("Contacts")
         self.contacts_window = top
 
         def closed() -> None:
@@ -876,21 +1311,26 @@ class PhoneWindow:
             top.destroy()
         top.protocol("WM_DELETE_WINDOW", closed)
 
-        tk.Label(top, text="Search (name or number):", font=("sans", 9)
-                 ).grid(row=0, column=0, columnspan=3, sticky="w")
-        search = tk.Entry(top, font=("sans", 12))
-        search.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(0, 6))
-        frame = tk.Frame(top)
-        frame.grid(row=2, column=0, columnspan=3, sticky="nsew")
-        listbox = tk.Listbox(frame, font=("sans", 11), width=42, height=16, activestyle="none")
-        scroll = tk.Scrollbar(frame, command=listbox.yview)
-        listbox.configure(yscrollcommand=scroll.set)
-        listbox.pack(side="left", fill="both", expand=True)
+        width = 470
+        tk.Label(top, text="Search by name or number", font=skin.font(12), bg=skin["bg"],
+                 fg=skin["muted"]).grid(row=0, column=0, sticky="w")
+        holder, search = self.field(top, width)
+        holder.grid(row=1, column=0, pady=(px(4), px(8)))
+        frame = tk.Frame(top, bg=skin["card"], highlightthickness=1,
+                         highlightbackground=skin["line"], highlightcolor=skin["line"])
+        frame.grid(row=2, column=0, sticky="nsew")
+        tree = ttk.Treeview(frame, style="Contacts.Treeview", columns=("name", "kind", "number"),
+                            show="", height=11, selectmode="browse")
+        tree.column("name", width=px(230), anchor="w")
+        tree.column("kind", width=px(70), anchor="w")
+        tree.column("number", width=px(150), anchor="e")
+        scroll = ttk.Scrollbar(frame, command=tree.yview, style="Contacts.Vertical.TScrollbar")
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True, padx=(px(6), 0), pady=px(4))
         scroll.pack(side="right", fill="y")
-        top.columnconfigure(0, weight=1)
-        top.rowconfigure(2, weight=1)
-        info = tk.Label(top, text="", font=("sans", 9), fg="#666666", wraplength=360, justify="left")
-        info.grid(row=3, column=0, columnspan=3, sticky="w", pady=(6, 6))
+        top.info = tk.Label(top, text="", font=skin.font(11), bg=skin["bg"], fg=skin["muted"],
+                            wraplength=px(width), justify="left")
+        top.info.grid(row=3, column=0, sticky="w", pady=px(8))
 
         shown: list[tuple[str, str, str]] = []
 
@@ -899,13 +1339,13 @@ class PhoneWindow:
             words = search.get().strip().lower()
             digits = re.sub(r"\D", "", words)
             shown.clear()
-            listbox.delete(0, tk.END)
+            tree.delete(*tree.get_children())
             for name, label, number in sorted(all_contacts(), key=lambda c: c[0].lower()):
                 if words and words not in name.lower() and \
                         not (digits and digits in re.sub(r"\D", "", number)):
                     continue
+                tree.insert("", tk.END, iid=str(len(shown)), values=(name, label, number))
                 shown.append((name, label, number))
-                listbox.insert(tk.END, f"{name}   {label + ' ' if label else ''}{number}")
             total = len(all_contacts())
             if os.path.exists(PHONE_BOOK_FILE):
                 import time
@@ -913,22 +1353,23 @@ class PhoneWindow:
                 copied = f"Copied from the phone {when} (again every day while it's connected)."
             else:
                 copied = "Nothing copied from the phone yet: press Sync from phone."
-            info.configure(text=f"{len(shown)} of {total} contacts. {copied}\n"
-                                "Double-click a contact to call it.")
+            top.info.configure(text=f"{len(shown)} of {total} contacts. {copied}\n"
+                                    "Double-click a contact to call it.")
             if shown:
-                listbox.selection_set(0)
+                tree.selection_set("0")
+                tree.focus("0")
         top.refill = fill   # so a finished sync can update the list
 
         def chosen() -> tuple[str, str, str] | None:
-            selection = listbox.curselection()
-            return shown[selection[0]] if selection else None
+            selection = tree.selection()
+            return shown[int(selection[0])] if selection else None
 
         def call(_event=None) -> None:
             contact = chosen()
             if not contact:
                 return
             if self.ringing:
-                self.show_note("Answer or hang up the ringing call first.")
+                self.show_note("Answer or decline the ringing call first.")
                 return
             number = contact[2]
             if self.attempt(dial, number):
@@ -938,7 +1379,7 @@ class PhoneWindow:
                 closed()
                 self.show_window()
             else:
-                info.configure(text=self.note.cget("text"))
+                top.info.configure(text=self.note.cget("text"))
             self.refresh(reschedule=False)
 
         def put_in_box() -> None:
@@ -956,8 +1397,8 @@ class PhoneWindow:
                                  "# Example:\n# mum = 0412 345 678\n")
             subprocess.Popen(["xdg-open", CONTACTS_FILE], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
-            info.configure(text="Your contacts file is open in the text editor: one line per "
-                                "contact, like  mum = 0412 345 678. Save it, then come back here.")
+            top.info.configure(text="Your contacts file is open in the text editor: one line per "
+                                    "contact, like  mum = 0412 345 678. Save it, then come back.")
             top.after(1000, watch_file)
 
         def watch_file(last=[None]) -> None:   # noqa: B006 - remembers the file's time
@@ -975,20 +1416,19 @@ class PhoneWindow:
 
         search.bind("<KeyRelease>", fill)
         search.bind("<Return>", call)
-        search.bind("<Down>", lambda _event: listbox.focus_set())
-        listbox.bind("<Double-Button-1>", call)
-        listbox.bind("<Return>", call)
+        search.bind("<Down>", lambda _event: tree.focus_set())
+        tree.bind("<Double-Button-1>", call)
+        tree.bind("<Return>", call)
         top.bind("<Escape>", lambda _event: closed())
 
-        buttons = tk.Frame(top)
-        buttons.grid(row=4, column=0, columnspan=3, sticky="ew")
-        for column, (text, command) in enumerate((
-                ("Call", call), ("Put in number box", put_in_box),
-                ("Sync from phone", lambda: self.start_sync(by_hand=True)),
-                ("Edit my own list", edit_own))):
-            buttons.columnconfigure(column, weight=1, uniform="contact-buttons")
-            tk.Button(buttons, text=text, font=("sans", 9), command=command
-                      ).grid(row=0, column=column, sticky="ew", padx=2)
+        buttons = tk.Frame(top, bg=skin["bg"])
+        buttons.grid(row=4, column=0, sticky="ew")
+        for column, (text, command, wide, kind) in enumerate((
+                ("Call", call, 92, "call"), ("Put in number box", put_in_box, 132, "key"),
+                ("Sync from phone", lambda: self.start_sync(by_hand=True), 122, "key"),
+                ("Edit my own list", edit_own, 112, "key"))):
+            Button(skin, buttons, text, command, wide, 34, size=12, kind=kind
+                   ).grid(row=0, column=column, padx=(0 if column == 0 else px(4), 0))
         fill()
         search.focus_set()
 
@@ -1008,15 +1448,14 @@ class PhoneWindow:
     def contacts_info(self, text: str) -> None:
         """Say something at the bottom of the Contacts window, if it is open."""
         if self.contacts_window is not None:
-            for child in self.contacts_window.grid_slaves(row=3):
-                child.configure(text=text)
+            self.contacts_window.info.configure(text=text)
 
     def start_mic_test(self) -> None:
         """Record for 8 seconds and show how loud you are (normal mic and clean mic)."""
         if self.mic_job or self.busy:
             return
         self.mic_job = BackgroundJob("mictest")
-        self.mic_button.configure(state="disabled", text="Talk now...")
+        self.mic_button.change(state="disabled", text="Talk now...")
         self.show_note("Mic test: talk normally for 8 seconds, as if you were on a call.", 10)
 
     def check_jobs(self, phone: str) -> None:
@@ -1035,12 +1474,11 @@ class PhoneWindow:
         if self.mic_job and self.mic_job.finished():
             _worked, output = self.mic_job.result()
             self.mic_job = None
-            self.mic_button.configure(text="Mic test")
+            self.mic_button.change(text="Mic test")
             self.show_note("")
-            from tkinter import messagebox
-            messagebox.showinfo("Mic test", output, parent=self.root)
+            self.dialog("Mic test", output)
         if not self.mic_job:
-            self.mic_button.configure(state="disabled" if self.busy else "normal")
+            self.mic_button.change(state="disabled" if self.busy else "normal")
         # The daily copy of the phone's contacts, when the phone is connected and idle.
         if phone and not self.busy and not self.sync_job and time.monotonic() >= self.next_auto_sync:
             try:
@@ -1053,6 +1491,31 @@ class PhoneWindow:
 
     # -- keeping the window in step with the phone --
 
+    def show_buttons(self, mode: str, in_call: bool) -> None:
+        """Show the big buttons for "idle", "ringing" or "busy", and the call controls."""
+        wanted = f"{mode} {in_call}"
+        if wanted == self.mode:
+            return
+        self.mode = wanted
+        for button, when in ((self.call_button, "idle"), (self.hangup_button, "busy"),
+                             (self.decline_button, "ringing"), (self.answer_button, "ringing")):
+            if mode == when:
+                button.grid()
+            else:
+                button.grid_remove()
+        if in_call:
+            self.controls.grid()
+        else:
+            self.controls.grid_remove()
+
+    def set_heading(self, title: str, detail: str, colour: str) -> None:
+        """The big line at the top, the smaller one under it, and the dot's colour."""
+        size = self.skin.px(9)
+        self.dot.configure(image=self.skin.box(size, size, size // 2, self.skin[colour],
+                                               self.skin["bg"]))
+        self.status.configure(text=title)
+        self.hint.configure(text=detail)
+
     def refresh(self, reschedule: bool = True) -> None:
         phone = connected_phone(self.bus)
         try:
@@ -1061,7 +1524,6 @@ class PhoneWindow:
             current = []
         current = [(path, props) for path, props in current
                    if str(props.get("State")) != "disconnected"]
-        states = [str(props.get("State")) for _path, props in current]
 
         def people(*wanted: str) -> list[str]:
             """Who the calls in these states are with."""
@@ -1103,70 +1565,73 @@ class PhoneWindow:
             self.apply_voice_routing()
 
         minutes, seconds = divmod(self.call_seconds, 60)
-        timer = f"   {minutes}:{seconds:02d}"
-        on_hold = "On hold: " + ", ".join(held)
+        timer = f"{minutes}:{seconds:02d}"
+        on_hold = "On hold: " + ", ".join(name_only(person) for person in held)
         icon = "call-start"
+        tip = "Ready"
         if not phone:
-            status, hint = "No phone connected", "Connect your phone over Bluetooth."
-            icon = "call-stop"
+            icon, tip = "call-stop", "No phone connected"
+            self.set_heading(tip, "Connect your phone over Bluetooth.", "end")
         elif self.ringing:
-            status, hint = f"Incoming call: {who}", "Answer, or Hang up to turn it down."
-            if self.in_call:
-                hint = "Answer holds your current call. Hang up turns this one down."
-            icon = "call-incoming"
+            icon, tip = "call-incoming", f"Incoming call: {who}"
+            detail = "Answer holds your current call." if self.in_call else \
+                number_line("Incoming call", who)
+            self.set_heading(name_only(who), detail, "accent")
         elif dialling:
-            status, hint = f"Calling {who}...", on_hold if held else ""
-            icon = "call-outgoing"
+            icon, tip = "call-outgoing", f"Calling {who}..."
+            self.set_heading(name_only(who), on_hold if held else number_line("Calling", who),
+                             "accent")
         elif active:
             icon = "call-outgoing"
-            status = ("Conference: " if len(active) > 1 else "In call: ") + " + ".join(active) + timer
-            hint = on_hold if held else "Keypad and number keys send key tones."
+            conference = len(active) > 1
+            tip = ("Conference: " if conference else "In call: ") + " + ".join(active)
+            title = " + ".join(name_only(person) for person in active)
+            what = "Conference" if conference else "In call"
+            self.set_heading(title, f"{what} · {timer}" + (f"\n{on_hold}" if held else ""), "call")
         elif held:
-            status, hint = on_hold + timer, "Resume to carry on talking."
+            tip = on_hold
+            self.set_heading(" + ".join(name_only(person) for person in held),
+                             f"On hold · {timer}", "warn")
         else:
-            status, hint = "Ready", "Number or contact name, then Call."
+            self.set_heading("Ready", "Type a number or a contact's name", "call")
+        if self.tray:
+            # The call timer is left out of the tooltip, so it isn't re-sent every second.
+            self.tray.update(icon, tip)
 
         # Which of the second-call buttons make sense right now.
         settled = bool(phone) and not ringing and not dialling
         one_side = bool(active) != bool(held)   # calls only talking, or only on hold
-        self.hold_button.configure(text="Resume" if held and not active else "Hold",
-                                   state="normal" if settled and one_side else "disabled")
+        self.hold_button.change(text="Resume" if held and not active else "Hold",
+                                state="normal" if settled and one_side else "disabled")
         both = "normal" if settled and active and held else "disabled"
-        self.swap_button.configure(state=both)
-        self.merge_button.configure(state=both)
-        self.add_button.configure(state="normal" if settled and one_side else "disabled")
+        self.swap_button.change(state=both)
+        self.merge_button.change(state=both)
+        self.add_button.change(state="normal" if settled and one_side else "disabled")
 
-        self.status.configure(text=status)
-        if self.tray:
-            # Leave the call timer out of the tooltip, so it isn't re-sent every second.
-            self.tray.update(icon, status.split("   ")[0])
-        self.hint.configure(text=hint)
+        self.show_buttons("ringing" if self.ringing else "busy" if self.busy else "idle",
+                          self.in_call and not self.ringing)
+        self.call_button.change(state="normal" if phone and not self.busy else "disabled")
 
-        if phone and not self.volume_held:
+        if not phone:
+            self.volume.change(state="disabled")
+        elif not self.volume.held:
             try:
-                self.volume.configure(state="normal")
+                self.volume.change(state="normal")
                 self.volume.set(call_volume(self.bus, phone))
             except dbus.DBusException:
                 pass
-        elif not phone:
-            self.volume.configure(state="disabled")
-
-        can_call = bool(phone) and (self.ringing or not self.busy)
-        self.call_button.configure(text="Answer" if self.ringing else "Call",
-                                   state="normal" if can_call else "disabled")
-        self.hangup_button.configure(state="normal" if self.busy else "disabled")
 
         if reschedule:
             self.check_jobs(phone)
             if self.note_ticks > 0:
                 self.note_ticks -= 1
                 if self.note_ticks == 0:
-                    self.note.configure(text="")
+                    self.show_note("", 0)
             self.root.after(1000, self.refresh)
 
 
 def hand_to_running_window(message: str) -> bool:
-    """If a Phone window is already running, pass it a message. True if one was."""
+    """If a window is already running, pass it a message. True if one was."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(1)
@@ -1178,7 +1643,7 @@ def hand_to_running_window(message: str) -> bool:
 
 
 def start_listening() -> socket.socket | None:
-    """Open the socket other "phone" commands use to reach this window."""
+    """Open the socket other "switchhook" commands use to reach this window."""
     try:
         if os.path.exists(SOCKET_PATH):
             os.remove(SOCKET_PATH)   # left over from a window that has gone
@@ -1298,14 +1763,14 @@ def mic_test(seconds: int = 8) -> None:
     if not shutil.which("pw-record"):
         raise PhoneError("pw-record is missing (it comes with PipeWire).")
     has_clean = clean_mic_node(audio_nodes()) is not None
-    files = {"Normal microphone": os.path.join(TONE_FOLDER, "phone-mictest-raw.wav")}
+    files = {"Normal microphone": os.path.join(TONE_FOLDER, "switchhook-mictest-raw.wav")}
     if has_clean:
-        files["Phone clean mic"] = os.path.join(TONE_FOLDER, "phone-mictest-clean.wav")
+        files["Switchhook clean mic"] = os.path.join(TONE_FOLDER, "switchhook-mictest-clean.wav")
     print(f"Talk normally for {seconds} seconds, as if you were on a call...")
     recorders = []
     for name, path in files.items():
         command = ["pw-record", "--channels", "1", "--rate", "48000"]
-        if name == "Phone clean mic":
+        if name == "Switchhook clean mic":
             command += ["--target", CLEAN_MIC]
         recorders.append(subprocess.Popen(command + [path], stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL))
@@ -1329,7 +1794,7 @@ def mic_test(seconds: int = 8) -> None:
         else:
             print(f"  {name}: speaking level {result[0]:.0f} dB, loudest moment {result[1]:.0f} dB")
     if not has_clean:
-        print("  (The Phone clean mic is not set up - see the README.)")
+        print("  (The Switchhook clean mic is not set up - see the README.)")
 
 
 def tel_number(text: str) -> str:
@@ -1343,6 +1808,10 @@ def main() -> None:
     args = sys.argv[1:]
     command = args[0] if args else "ask"
     rest = " ".join(args[1:])
+    if command in ("--version", "version"):
+        print(f"Switchhook {VERSION}")
+        return
+    move_old_files()
     window_wanted = command in ("ask", "watch") or (command == "dial" and not rest)
     if window_wanted:
         try:
@@ -1358,7 +1827,7 @@ def main() -> None:
         # Only one window: if it is already running, show that one instead.
         if hand_to_running_window("ping" if command == "watch" else f"show {number}"):
             return
-        PhoneWindow(bus, number, hidden=(command == "watch"),
+        SwitchhookWindow(bus, number, hidden=(command == "watch"),
                     listener=start_listening()).run()
         return
     if command == "sync":
@@ -1387,11 +1856,11 @@ def main() -> None:
             merge_calls(bus)
         elif command == "clean":
             if rest not in ("on", "off"):
-                raise PhoneError("Use: phone clean on   or   phone clean off")
+                raise PhoneError("Use: switchhook clean on   or   switchhook clean off")
             save_setting("clean_voice", rest == "on")
             nodes = audio_nodes()
             if rest == "on" and not clean_mic_node(nodes):
-                raise PhoneError("The Phone clean mic is not set up - see the README.")
+                raise PhoneError("The Switchhook clean mic is not set up - see the README.")
             changed = route_voice(rest == "on", nodes)
             print(f"Clean voice {rest}" + ("" if changed else " (applies from the next call)"))
         elif command == "mictest":

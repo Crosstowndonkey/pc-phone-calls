@@ -1,0 +1,25 @@
+post_install() {
+    cat <<'MSG'
+
+Switchhook is installed. To finish (as your normal user, not with sudo):
+  1. systemctl --user restart wireplumber     (sound cuts out for a moment)
+  2. Pair your phone over Bluetooth, then check with:  switchhook status
+  3. It starts at your next login; or open "Switchhook" from the app menu now.
+
+Optional noise removal ("Clean up my voice"): install
+noise-suppression-for-voice, then
+  systemctl --user enable --now filter-chain
+  systemctl --user restart filter-chain
+
+Installed "PC phone calls" with ./install.sh before? Run its ./uninstall.sh,
+so the old copy doesn't keep running alongside this one.
+MSG
+}
+
+post_upgrade() {
+    echo "Switchhook updated: click Quit at the bottom of the window, then open it again."
+}
+
+post_remove() {
+    echo "Switchhook removed. Restart the audio service:  systemctl --user restart wireplumber"
+}

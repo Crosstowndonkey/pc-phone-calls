@@ -1,16 +1,25 @@
-# Phone calls on the PC
+# Switchhook
 
-Make and take calls from your mobile number using your PC's headset and
-microphone. The PC acts like a car hands-free kit: the phone still makes the
-call, the sound goes through the PC. Works over Bluetooth.
+**Your mobile's phone calls, on your Linux PC.** Make and take calls from your
+own number using your PC's headset and microphone. The PC acts like a car
+hands-free kit: the phone still makes the call, the sound goes through the PC.
+Works over Bluetooth, with no account, no cloud and no app on the phone.
+
+![Switchhook ready, ringing and in a call](docs/screenshot.png)
+
+(A *switch hook* is the button under an old telephone's handset: lifting off it
+answers, putting the handset back hangs up.)
 
 Made for Manjaro / Arch with KDE Plasma and PipeWire 1.4 or newer.
 Tested with an iPhone 13. Samsung / Android phones use the same Bluetooth
 hands-free standard and should work the same way, but that is untested.
+Reports from other phones, desktops and distros are very welcome in the
+[issues](https://github.com/Crosstowndonkey/switchhook/issues).
 
 ## What it does
 
-- A small **Phone** window: keypad, Call, Answer and Hang up.
+- A small window: keypad, Call, Answer, Decline and Hang up.
+- **Light and dark**, following your desktop's setting.
 - **Stays open during the call**, with a timer and who you're talking to.
 - **Key tones** for "press 1 for accounts" phone menus.
 - **Incoming calls** pop the window up, showing the caller's number, or their
@@ -30,7 +39,7 @@ hands-free standard and should work the same way, but that is untested.
 
 ## Install
 
-Downloads are on the [latest release](https://github.com/Crosstowndonkey/pc-phone-calls/releases/latest)
+Downloads are on the [latest release](https://github.com/Crosstowndonkey/switchhook/releases/latest)
 page.
 
 ### Arch / Manjaro: the package
@@ -38,19 +47,28 @@ page.
 Download the file ending in `.pkg.tar.zst`, then in the folder it's in:
 
 ```
-sudo pacman -U pc-phone-calls-*-any.pkg.tar.zst
+sudo pacman -U switchhook-*-any.pkg.tar.zst
 systemctl --user restart wireplumber
 ```
 
-Then carry on from step 3 below. Phone starts at your next login, or open it
-from the app menu. Remove it with `sudo pacman -R pc-phone-calls`.
+Then carry on from step 3 below. Switchhook starts at your next login, or open
+it from the app menu. Remove it with `sudo pacman -R switchhook`.
 
 For noise removal with the package, install `noise-suppression-for-voice`,
 then run `systemctl --user enable --now filter-chain` and
 `systemctl --user restart filter-chain`.
 
-If you installed with `install.sh` before, run `./uninstall.sh` first, or the
-old copy is used instead of the package.
+If you installed with `install.sh` before, run that folder's `./uninstall.sh`
+first, or the old copy is used (or keeps running) alongside the package.
+
+### Upgrading from "PC phone calls" (version 1)
+
+It was renamed to Switchhook in 2.0, and the command `phone` is now
+`switchhook`. Click **Quit** on the old window, then install as above (the
+package replaces the old package; `install.sh` removes the old files). Your
+contacts and settings are moved to `~/.config/switchhook/` the first time it
+runs. If you pinned **Phone** to your taskbar, pin **Switchhook** instead, and
+if another program used the "Phone clean mic", pick "Switchhook clean mic".
 
 ### Other distros, or without sudo: the folder
 
@@ -86,7 +104,7 @@ package names the script suggests are Arch ones.
 5. Check it worked:
 
    ```
-   phone status
+   switchhook status
    ```
 
    It should say "Phone connected".
@@ -95,7 +113,7 @@ package names the script suggests are Arch ones.
 
 ### Making a call
 
-Open **Phone** from the app menu, type a number or contact name (or click the
+Open **Switchhook** from the app menu, type a number or contact name (or click the
 keypad) and press **Call**. The window stays open during the call:
 
 - **Hang up** ends the call.
@@ -111,7 +129,7 @@ Closing the window does not end the call.
 
 ### Hold, second calls and conference calls
 
-The row of small buttons under Call and Hang up:
+During a call, a row of small buttons appears under Hang up:
 
 | Button | What it does |
 | --- | --- |
@@ -121,7 +139,7 @@ The row of small buttons under Call and Hang up:
 | **Merge** | Joins the active call and the held call into one conference call |
 
 - If someone rings while you're on a call, **Answer** puts your current call
-  on hold and picks up the new one. **Hang up** turns the new one down and
+  on hold and picks up the new one. **Decline** turns the new one down and
   leaves you on your call.
 - With one call active and one on hold, **Hang up** ends only the one you're
   talking to. Press **Resume** to go back to the other.
@@ -132,11 +150,10 @@ plan: the PC only asks the phone to do it.
 
 ### Clean up my voice (noise removal)
 
-Optional. It adds a virtual microphone called **Phone clean mic**: your normal
+Optional. It adds a virtual microphone called **Switchhook clean mic**: your normal
 microphone with background noise (fans, keyboard, traffic) and low rumble
-removed. With **Clean up my voice** ticked in the Phone window, that is what
-the other person hears. Untick it during a call to compare; the choice is
-remembered.
+removed. With **Clean up my voice** switched on, that is what the other person
+hears. Switch it off during a call to compare; the choice is remembered.
 
 To set it up:
 
@@ -147,39 +164,38 @@ sudo pacman -S noise-suppression-for-voice
 
 - The noise removal is [RNNoise](https://github.com/werman/noise-suppression-for-voice),
   the same kind OBS offers.
-- It uses your default microphone. Don't make "Phone clean mic" itself the
+- It uses your default microphone. Don't make "Switchhook clean mic" itself the
   default microphone.
-- Other programs (Discord, OBS, a browser) can pick "Phone clean mic" as
+- Other programs (Discord, OBS, a browser) can pick "Switchhook clean mic" as
   their microphone too.
 - It only cleans; it doesn't make you louder. A phone line also carries less
   detail than a headset, so expect "clear", not "studio".
 - To tune it, edit
-  `~/.config/pipewire/filter-chain.conf.d/phone-clean-mic.conf` (the comments
+  `~/.config/pipewire/filter-chain.conf.d/switchhook-clean-mic.conf` (the comments
   explain the numbers), then run `systemctl --user restart filter-chain`.
   "VAD Threshold" is 0 by default (clean, but never mute). Raise it to 30-50
   for dead-silent gaps between sentences, at the risk of clipped soft words.
   "Dry Mix" blends a little of the untouched microphone back in (0.15 by
   default): lower it for less background noise, raise it if your voice
   sounds processed.
-- Terminal: `phone clean on` / `phone clean off`.
+- Terminal: `switchhook clean on` / `switchhook clean off`.
 
 ### Incoming calls
 
-Phone starts hidden when you log in and waits. When the phone rings, the
+Switchhook starts hidden when you log in and waits. When the phone rings, the
 window pops up showing who is calling (the contact's name if the number is in
-your contacts file), with **Answer** and **Hang up** (Hang up turns the call
-down). A call you didn't pick up stays on the window as "Missed call".
+your contacts), with **Answer** and **Decline**. A call you didn't pick up stays on the window as "Missed call".
 
 ### The tray icon
 
-While Phone is running, its icon sits in the system tray (bottom right, next
+While Switchhook is running, its icon sits in the system tray (bottom right, next
 to the clock; it may be under the little arrow). Click it to show or hide the
 window. The icon changes when a call is ringing, during a call, and when no
 phone is connected.
 
 Closing the window only hides it. **Quit** at the bottom stops it until you
-open Phone again or log in again. To stop it starting at login, delete
-`~/.config/autostart/phone-watch.desktop`.
+open Switchhook again or log in again. To stop it starting at login, delete
+`~/.config/autostart/switchhook-watch.desktop`.
 
 Right-clicking the app menu launcher also offers "Answer call" and "Hang up".
 
@@ -187,25 +203,25 @@ Right-clicking the app menu launcher also offers "Answer call" and "Hang up".
 
 | Command | What it does |
 | --- | --- |
-| `phone` | Opens the window |
-| `phone dial 0412345678` | Dials straight away (a contact name works too) |
-| `phone answer` | Answers the ringing call |
-| `phone hangup` | Ends all calls |
-| `phone hold` | Puts the call on hold, or takes it off hold |
-| `phone swap` | Switches between the active call and the held one |
-| `phone merge` | Joins both calls into a conference call |
-| `phone tones 1` | Presses keys during a call |
-| `phone clean on` / `off` | Turns noise removal for your voice on or off |
-| `phone sync` | Copies the phone's contacts to the PC |
-| `phone mictest` | Talk for 8 seconds; shows how loud you are on the normal mic and the clean mic |
-| `phone watch` | Starts hidden and waits for calls |
-| `phone status` | Shows the connected phone and any calls |
+| `switchhook` | Opens the window |
+| `switchhook dial 0412345678` | Dials straight away (a contact name works too) |
+| `switchhook answer` | Answers the ringing call |
+| `switchhook hangup` | Ends all calls |
+| `switchhook hold` | Puts the call on hold, or takes it off hold |
+| `switchhook swap` | Switches between the active call and the held one |
+| `switchhook merge` | Joins both calls into a conference call |
+| `switchhook tones 1` | Presses keys during a call |
+| `switchhook clean on` / `off` | Turns noise removal for your voice on or off |
+| `switchhook sync` | Copies the phone's contacts to the PC |
+| `switchhook mictest` | Talk for 8 seconds; shows how loud you are on the normal mic and the clean mic |
+| `switchhook watch` | Starts hidden and waits for calls |
+| `switchhook status` | Shows the connected phone and any calls |
 
 ### Other things
 
-- **Web pages:** clicking a phone-number link opens the Phone window with the
+- **Web pages:** clicking a phone-number link opens the window with the
   number filled in. Nothing dials until you press Call.
-- **Contacts:** press **Contacts** in the Phone window. Type to search by
+- **Contacts:** press **Contacts** in the window. Type to search by
   name or number; double-click a contact (or select it and press Call) to
   ring it. You can also type a contact's name in the number box.
   - **Your phone's contacts:** install `bluez-obex` once
@@ -215,12 +231,14 @@ Right-clicking the app menu launcher also offers "Answer call" and "Hang up".
     After that the copy is refreshed by itself once a day while the phone is
     connected. It's a one-way copy: nothing on the phone is changed.
   - **Your own list:** **Edit my own list** opens
-    `~/.config/phone-contacts.txt` in the text editor; add lines like
+    `~/.config/switchhook/contacts.txt` in the text editor; add lines like
     `mum = 0412 345 678`. If a name is in both, your list wins.
 - **Mic test:** press **Mic test** and talk for 8 seconds; it shows how loud
   you are on the normal microphone and the clean mic.
 - **Calls started on the phone itself:** on the call screen tap the Bluetooth
   button (Samsung) or the audio button (iPhone) and pick the PC.
+
+![The Contacts window](docs/contacts.png)
 
 ## If something is off
 
@@ -245,7 +263,7 @@ Right-clicking the app menu launcher also offers "Answer call" and "Hang up".
 
 ## Remove
 
-If you installed the package: `sudo pacman -R pc-phone-calls`. If you used
+If you installed the package: `sudo pacman -R switchhook`. If you used
 `install.sh`:
 
 ```
@@ -261,14 +279,27 @@ the same files under `/usr` and `/etc` instead):
 
 | File | What it is |
 | --- | --- |
-| `~/.local/bin/phone` | The Phone program |
-| `~/.local/share/applications/phone-dial.desktop` | The app menu entry |
-| `~/.config/autostart/phone-watch.desktop` | Starts Phone hidden at login |
-| `~/.config/wireplumber/wireplumber.conf.d/50-phone-calls.conf` | Turns on hands-free mode |
-| `~/.config/phone-contacts.txt` | Your own contacts (optional) |
-| `~/.config/phone-contacts-from-phone.json` | The copy of the phone's contacts (made by Sync) |
-| `~/.config/phone-settings.json` | The window's tick boxes (made when you first change one) |
-| `~/.config/pipewire/filter-chain.conf.d/phone-clean-mic.conf` | The noise-removing microphone (only with the RNNoise plugin) |
+| `~/.local/bin/switchhook` | The program |
+| `~/.local/share/applications/switchhook.desktop` | The app menu entry |
+| `~/.config/autostart/switchhook-watch.desktop` | Starts it hidden at login |
+| `~/.config/wireplumber/wireplumber.conf.d/50-switchhook.conf` | Turns on hands-free mode |
+| `~/.config/switchhook/contacts.txt` | Your own contacts (optional) |
+| `~/.config/switchhook/phone-book.json` | The copy of the phone's contacts (made by Sync) |
+| `~/.config/switchhook/settings.json` | The window's switches (made when you first change one) |
+| `~/.config/pipewire/filter-chain.conf.d/switchhook-clean-mic.conf` | The noise-removing microphone (only with the RNNoise plugin) |
+
+## Working on it
+
+The whole program is one Python file, [`switchhook`](switchhook). You don't
+need a phone to change it:
+
+```
+tests/demo.sh ringing      # the window against a pretend phone (also: idle, none, call, two)
+dbus-run-session -- python3 -m unittest discover tests
+```
+
+`SWITCHHOOK_THEME=light` or `dark` overrides the desktop's setting.
+`packaging/build.sh` builds the release files from the last commit.
 
 ## Licence
 
