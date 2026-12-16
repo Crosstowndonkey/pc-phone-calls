@@ -1,0 +1,34 @@
+# Maintainer: Crosstowndonkey <103472740+Crosstowndonkey@users.noreply.github.com>
+pkgname=switchhook
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="Make and take your mobile's phone calls on a Linux PC over Bluetooth"
+arch=('any')
+url="https://github.com/Crosstowndonkey/switchhook"
+license=('MIT')
+depends=('python' 'tk' 'python-dbus' 'python-gobject' 'libnotify' 'bluez'
+         'pipewire>=1:1.4' 'pipewire-audio' 'wireplumber')
+checkdepends=('dbus')
+optdepends=('bluez-obex: copy the contacts from your phone'
+            'noise-suppression-for-voice: noise removal for your voice'
+            'xdg-utils: edit your own contacts list from the window')
+conflicts=('pc-phone-calls')
+install=switchhook.install
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('@SHA256@')
+
+check() {
+    cd "$pkgname-$pkgver"
+    dbus-run-session -- python -B -m unittest discover tests
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 switchhook "$pkgdir/usr/bin/switchhook"
+    install -Dm644 packaging/switchhook.desktop "$pkgdir/usr/share/applications/switchhook.desktop"
+    install -Dm644 packaging/switchhook-watch.desktop "$pkgdir/etc/xdg/autostart/switchhook-watch.desktop"
+    install -Dm644 50-switchhook.conf "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/50-switchhook.conf"
+    install -Dm644 switchhook-clean-mic.conf "$pkgdir/usr/share/pipewire/filter-chain.conf.d/switchhook-clean-mic.conf"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

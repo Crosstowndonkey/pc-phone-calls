@@ -109,6 +109,19 @@ package names the script suggests are Arch ones.
 
    It should say "Phone connected".
 
+## Updating
+
+Nothing tells you about new versions by itself. To hear about them, use
+**Watch > Custom > Releases** at the top of the GitHub page.
+
+| How you installed | How to update |
+| --- | --- |
+| Cloned this repository | In that folder: `git pull && ./install.sh` |
+| The `.tar.gz` download | Download the new one, unpack it and run `./install.sh` |
+| The `.pkg.tar.zst` package | Download the new one and `sudo pacman -U` it |
+
+Then click **Quit** at the bottom of the window and open Switchhook again.
+
 ## Using it
 
 ### Making a call
@@ -299,7 +312,8 @@ dbus-run-session -- python3 -m unittest discover tests
 ```
 
 `SWITCHHOOK_THEME=light` or `dark` overrides the desktop's setting.
-`packaging/build.sh` builds the release files from the last commit.
+`packaging/build.sh` builds the release files from the last commit, and
+`packaging/aur/release.sh` prepares the AUR package from a GitHub release.
 
 ## Licence
 
