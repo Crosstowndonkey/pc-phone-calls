@@ -1,0 +1,25 @@
+post_install() {
+    cat <<'MSG'
+
+Phone is installed. To finish (as your normal user, not with sudo):
+  1. systemctl --user restart wireplumber     (sound cuts out for a moment)
+  2. Pair your phone over Bluetooth, then check with:  phone status
+  3. Phone starts at your next login; or open "Phone" from the app menu now.
+
+Optional noise removal ("Clean up my voice"): install
+noise-suppression-for-voice, then
+  systemctl --user enable --now filter-chain
+  systemctl --user restart filter-chain
+
+Installed with ./install.sh before? Run ./uninstall.sh first, or the old
+copy in ~/.local/bin will be used instead of this one.
+MSG
+}
+
+post_upgrade() {
+    echo "Phone updated: click Quit at the bottom of the window, then open it again."
+}
+
+post_remove() {
+    echo "Phone removed. Restart the audio service:  systemctl --user restart wireplumber"
+}

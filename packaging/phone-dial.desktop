@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+Comment=Call a number through the Bluetooth-connected phone
+Exec=/usr/bin/phone ask %u
+Icon=call-start
+Categories=Network;Telephony;
+MimeType=x-scheme-handler/tel;
+Actions=Answer;Hangup;
+
+[Desktop Action Answer]
+Name=Answer call
+Icon=call-start
+Exec=/usr/bin/phone answer
+
+[Desktop Action Hangup]
+Name=Hang up
+Icon=call-stop
+Exec=/usr/bin/phone hangup

@@ -1,0 +1,26 @@
+# Arch / Manjaro package. Build it with packaging/build.sh, not makepkg by hand:
+# the script copies the files next to this one and cleans the result.
+pkgname=pc-phone-calls
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Make and take mobile phone calls from a Linux PC over Bluetooth"
+arch=('any')
+url="https://github.com/Crosstowndonkey/pc-phone-calls"
+license=('MIT')
+depends=('python' 'tk' 'python-dbus' 'python-gobject' 'libnotify' 'bluez'
+         'pipewire>=1:1.4' 'pipewire-audio' 'wireplumber')
+optdepends=('bluez-obex: copy the contacts from your phone'
+            'noise-suppression-for-voice: noise removal for your voice'
+            'xdg-utils: edit your own contacts list from the window')
+install=pc-phone-calls.install
+
+package() {
+    cd "$startdir"
+    install -Dm755 phone "$pkgdir/usr/bin/phone"
+    install -Dm644 phone-dial.desktop "$pkgdir/usr/share/applications/phone-dial.desktop"
+    install -Dm644 phone-watch.desktop "$pkgdir/etc/xdg/autostart/phone-watch.desktop"
+    install -Dm644 50-phone-calls.conf "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/50-phone-calls.conf"
+    install -Dm644 phone-clean-mic.conf "$pkgdir/usr/share/pipewire/filter-chain.conf.d/phone-clean-mic.conf"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

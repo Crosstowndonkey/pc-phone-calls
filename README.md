@@ -30,7 +30,35 @@ hands-free standard and should work the same way, but that is untested.
 
 ## Install
 
-1. Download or clone this folder, open a terminal in it and run:
+Downloads are on the [latest release](https://github.com/Crosstowndonkey/pc-phone-calls/releases/latest)
+page.
+
+### Arch / Manjaro: the package
+
+Download the file ending in `.pkg.tar.zst`, then in the folder it's in:
+
+```
+sudo pacman -U pc-phone-calls-*-any.pkg.tar.zst
+systemctl --user restart wireplumber
+```
+
+Then carry on from step 3 below. Phone starts at your next login, or open it
+from the app menu. Remove it with `sudo pacman -R pc-phone-calls`.
+
+For noise removal with the package, install `noise-suppression-for-voice`,
+then run `systemctl --user enable --now filter-chain` and
+`systemctl --user restart filter-chain`.
+
+If you installed with `install.sh` before, run `./uninstall.sh` first, or the
+old copy is used instead of the package.
+
+### Other distros, or without sudo: the folder
+
+This is untested outside Manjaro. It needs PipeWire 1.4 or newer, and the
+package names the script suggests are Arch ones.
+
+1. Download the `.tar.gz` from the release page and unpack it (or clone this
+   repository), open a terminal in the folder and run:
 
    ```
    ./install.sh
@@ -217,6 +245,9 @@ Right-clicking the app menu launcher also offers "Answer call" and "Hang up".
 
 ## Remove
 
+If you installed the package: `sudo pacman -R pc-phone-calls`. If you used
+`install.sh`:
+
 ```
 ./uninstall.sh
 ```
@@ -225,7 +256,8 @@ Your own contacts file is kept; the copy of the phone's contacts is removed.
 
 ## What it installs
 
-Everything goes inside your home folder:
+With `install.sh`, everything goes inside your home folder (the package puts
+the same files under `/usr` and `/etc` instead):
 
 | File | What it is |
 | --- | --- |

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Phone (wait for calls)
+Comment=Pops up the Phone window when the Bluetooth-connected phone rings
+Exec=/usr/bin/phone watch
+Icon=call-start
